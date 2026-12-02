@@ -80,6 +80,30 @@ db connections:import 'mysql://user:pa$$@host:3306/app?name=BANCO%20-%20Nuvem'
 db connections:import 'postgresql://app:secret@10.0.0.5:5432/app' prod --force
 ```
 
+When credentials live in another database (e.g. a tenant registry), create
+profiles straight from a read-only query run on an existing profile with
+`connections:import-query`. Each row becomes one profile; alias the columns to
+`name`, `driver`, `host`, `port`, `database`, `username`, `password`,
+`ssh_host`, `ssh_port`, `ssh_username`, `ssh_private_key` or
+`docker_container`. The credentials go from database to config file without
+touching the shell, and passwords are never printed. `--name` names the profile
+when the query returns a single row, `--set=key=value` (repeatable) fills
+columns the query does not return, the driver defaults to the source's, and
+existing profiles are skipped unless you pass `--force`.
+
+```bash
+# one profile per tenant
+db connections:import-query registry \
+    "SELECT CONCAT(LOWER(code), '-prod') AS name, db_host AS host, db_port AS port,
+            db_name AS \`database\`, db_user AS username, db_pass AS password FROM tenants"
+
+# a single tenant, name and SSH bastion given as options
+db connections:import-query registry \
+    "SELECT db_host AS host, db_name AS \`database\`, db_user AS username, db_pass AS password
+     FROM tenants WHERE code = 'ACME'" \
+    --name=acme-prod --set=ssh_host=bastion.example.com --set=ssh_username=deploy
+```
+
 To connect through an SSH bastion (mysql/pgsql only), answer yes to
 "Connect through an SSH tunnel?" during `connections:add`, or pass the
 `--ssh-host`/`--ssh-port`/`--ssh-username`/`--ssh-private-key` options.
