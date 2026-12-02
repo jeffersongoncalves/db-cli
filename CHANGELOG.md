@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.4.0] - 2026-12-02
+
+### CI/CD
+
+- Sync dependabot-auto-merge with the approved template (#30)
+
+### Features
+
+- Add connections:import-query to create profiles from another connection
+
+### Miscellaneous Tasks
+
+- **deps-dev:** Bump laravel/pint
+- **deps-dev:** Bump the composer-deps group with 2 updates
+- **deps-dev:** Bump phpstan/phpstan
+
 ## [1.3.2] - 2026-11-17
 
 ### Miscellaneous Tasks
