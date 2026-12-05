@@ -63,6 +63,13 @@ it('builds a docker inspect command over the same ssh options', function () {
         ->toContain('docker network inspect -f "{{with index .Containers \"$c\"}}docker_gwbridge={{.IPv4Address}}{{end}}" docker_gwbridge');
 });
 
+it('escapes regex metacharacters in the container name prefix filter', function () {
+    $connection = new Connection(name: 'alfa', driver: 'pgsql', sshHost: 'vps', dockerContainer: 'app.v2');
+    $command = (new SshTunnelService)->dockerInspectCommand($connection);
+
+    expect(end($command))->toContain("-f 'name=^/?app\\.v2'");
+});
+
 it('resolves a swarm task by name prefix through the remote shell', function () {
     $connection = new Connection(name: 'alfa', driver: 'pgsql', sshHost: 'vps', dockerContainer: 'postgresql_postgresql');
     $command = (new SshTunnelService)->dockerInspectCommand($connection);

@@ -79,7 +79,7 @@ class SshTunnelService
         $name = (string) $connection->dockerContainer;
 
         $script = implode('; ', [
-            "c=\$(docker container inspect -f '{{.Id}}' {$quote($name)} 2>/dev/null || docker ps -q --no-trunc -f {$quote('name=^/?'.$name)} | head -n 1)",
+            "c=\$(docker container inspect -f '{{.Id}}' {$quote($name)} 2>/dev/null || docker ps -q --no-trunc -f {$quote('name=^/?'.preg_quote($name))} | head -n 1)",
             '[ -n "$c" ] || { echo '.$quote("No such container: {$name}").' >&2; exit 1; }',
             "docker container inspect -f '{{range \$k, \$v := .NetworkSettings.Networks}}{{\$k}}={{\$v.IPAddress}} {{end}}' \"\$c\"",
             'docker network inspect -f "{{with index .Containers \"$c\"}}docker_gwbridge={{.IPv4Address}}{{end}}" docker_gwbridge 2>/dev/null || true',
