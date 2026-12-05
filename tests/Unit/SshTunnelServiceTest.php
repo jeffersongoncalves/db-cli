@@ -3,6 +3,7 @@
 use App\DTOs\Connection;
 use App\Exceptions\SshTunnelException;
 use App\Services\SshTunnelService;
+use Symfony\Component\Process\Process;
 
 it('builds an ssh -L command with a private key and username', function () {
     $connection = new Connection(
@@ -47,15 +48,64 @@ it('builds a docker inspect command over the same ssh options', function () {
         dockerContainer: "pg'x",
     );
 
-    expect((new SshTunnelService)->dockerInspectCommand($connection))->toBe([
+    $command = (new SshTunnelService)->dockerInspectCommand($connection);
+
+    expect(array_slice($command, 0, 8))->toBe([
         'ssh',
         '-p', '2222',
         '-o', 'StrictHostKeyChecking=accept-new',
         '-i', '/k',
         'deploy@vps',
-        "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' 'pg'\\''x'",
-    ]);
+    ])->and($command[8])
+        ->toContain("docker container inspect -f '{{.Id}}' 'pg'\\''x' 2>/dev/null")
+        ->toContain("docker ps -q --no-trunc -f 'name=^/?pg'\\''x' | head -n 1")
+        ->toContain("echo 'No such container: pg'\\''x' >&2; exit 1")
+        ->toContain('docker network inspect -f "{{with index .Containers \"$c\"}}docker_gwbridge={{.IPv4Address}}{{end}}" docker_gwbridge');
 });
+
+it('escapes regex metacharacters in the container name prefix filter', function () {
+    $connection = new Connection(name: 'alfa', driver: 'pgsql', sshHost: 'vps', dockerContainer: 'app.v2');
+    $command = (new SshTunnelService)->dockerInspectCommand($connection);
+
+    expect(end($command))->toContain("-f 'name=^/?app\\.v2'");
+});
+
+it('resolves a swarm task by name prefix through the remote shell', function () {
+    $connection = new Connection(name: 'alfa', driver: 'pgsql', sshHost: 'vps', dockerContainer: 'postgresql_postgresql');
+    $command = (new SshTunnelService)->dockerInspectCommand($connection);
+    $script = end($command);
+
+    // Fake docker: exact name unknown, the prefix filter matches the swarm task.
+    $bin = sys_get_temp_dir().'/db-cli-fake-docker-'.getmypid();
+    @mkdir($bin);
+    file_put_contents("{$bin}/docker", <<<'SH'
+        #!/bin/sh
+        case "$*" in
+          "container inspect -f {{.Id}} postgresql_postgresql") echo "Error: No such container" >&2; exit 1 ;;
+          "ps -q --no-trunc -f name=^/?postgresql_postgresql") echo abc123 ;;
+          "container inspect -f "*" abc123") echo "pg_net=10.0.1.5 " ;;
+          *"index .Containers \"abc123\""*" docker_gwbridge") echo "docker_gwbridge=172.18.0.5/16" ;;
+          *) echo "unexpected: $*" >&2; exit 2 ;;
+        esac
+        SH);
+    chmod("{$bin}/docker", 0755);
+
+    $process = new Process(['sh', '-c', $script], env: ['PATH' => $bin.PATH_SEPARATOR.getenv('PATH')]);
+    $process->run();
+
+    expect($process->getErrorOutput())->toBe('')
+        ->and((new SshTunnelService)->pickContainerIp($process->getOutput()))->toBe('172.18.0.5');
+});
+
+it('picks the host-reachable container ip', function (string $output, ?string $ip) {
+    expect((new SshTunnelService)->pickContainerIp($output))->toBe($ip);
+})->with([
+    'single network' => ['bridge=172.17.0.2 ', '172.17.0.2'],
+    'first network wins' => ['coolify=10.0.1.4 app=10.0.2.4 ', '10.0.1.4'],
+    'swarm: gwbridge over overlay' => ["pg_net=10.0.1.5 ingress=10.0.0.9 \ndocker_gwbridge=172.18.0.5/16", '172.18.0.5'],
+    'missing gwbridge entry' => ["host= bridge=172.17.0.2 \ndocker_gwbridge=", '172.17.0.2'],
+    'no ip' => ['host= ', null],
+]);
 
 it('explains why a docker container could not be resolved', function (string $stderr, string $reason) {
     expect(SshTunnelException::containerUnresolved('pg', 'vps', $stderr)->getMessage())
