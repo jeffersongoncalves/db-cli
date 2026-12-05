@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.4.2] - 2026-12-05
+
+### Bug Fixes
+
+- Resolve Docker Swarm task containers and their gwbridge IP
+- Escape regex metacharacters in docker container prefix filter
+
 ## [1.4.1] - 2026-12-03
 
 ### Bug Fixes
